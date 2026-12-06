@@ -1,0 +1,642 @@
+<title>Episodic Pivots</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500&display=swap">
+<style>
+/* Layout: one working column — header, source switch, outcome panel, average path, filterable event table; ticker drawer slides over from the right. */
+:root{
+  --bg:#0a0b0d; --panel:#111316; --raised:#171a1e; --line:#23272d; --line-soft:#1a1d22;
+  --fg:#e6e8eb; --muted:#8b929c; --faint:#5b626c;
+  --accent:#7aa2ff; --accent-soft:rgba(122,162,255,.14);
+  --up:#3ccf8e; --down:#f2685f; --warn:#e8b14a; --teal:#2ee6c5; --pill:#0f2a33; --amber:#e8b14a;
+  --sans:"Geist",ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;
+  --mono:"Geist Mono",ui-monospace,"SF Mono",Menlo,Consolas,monospace;
+  color-scheme:dark;
+}
+@media (prefers-color-scheme: light){:root:not([data-theme="dark"]){
+  --bg:#fbfbfc; --panel:#ffffff; --raised:#f3f4f6; --line:#dfe2e7; --line-soft:#eceef1;
+  --fg:#16181c; --muted:#5d646e; --faint:#949aa3;
+  --accent:#2f5fe0; --accent-soft:rgba(47,95,224,.10);
+  --up:#11875a; --down:#cf3b32; --warn:#a86d00; --teal:#0b8a78; --pill:#e3f4f1; --amber:#a86d00; color-scheme:light}}
+:root[data-theme="light"]{
+  --bg:#fbfbfc; --panel:#ffffff; --raised:#f3f4f6; --line:#dfe2e7; --line-soft:#eceef1;
+  --fg:#16181c; --muted:#5d646e; --faint:#949aa3;
+  --accent:#2f5fe0; --accent-soft:rgba(47,95,224,.10);
+  --up:#11875a; --down:#cf3b32; --warn:#a86d00; --teal:#0b8a78; --pill:#e3f4f1; --amber:#a86d00; color-scheme:light}
+*{box-sizing:border-box} [hidden]{display:none!important}
+body{background:var(--bg);color:var(--fg);font-family:var(--sans);font-size:14px;line-height:1.45;
+  padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:0 48px}
+.wrap{max-width:1440px;margin:0 auto;display:flex;flex-direction:column;gap:20px;min-width:0;width:100%}
+.wrap>*{min-width:0;max-width:100%}
+.num,.mono{font-family:var(--mono);font-variant-numeric:tabular-nums}
+button{font:inherit;color:inherit}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+
+header.top{display:flex;align-items:center;gap:20px;flex-wrap:wrap;padding-block:18px 14px;border-bottom:1px solid var(--line)}
+.brand{display:flex;align-items:baseline;gap:10px}
+.brand b{font-weight:600;font-size:16px;letter-spacing:-.01em}
+.brand span{font-family:var(--mono);font-size:11px;color:var(--faint);text-transform:uppercase;letter-spacing:.08em}
+nav.tabs{display:flex;gap:4px;margin-left:auto}
+nav.tabs button{background:none;border:1px solid transparent;border-radius:6px;padding:6px 12px;color:var(--muted);cursor:pointer}
+nav.tabs button[aria-selected="true"]{color:var(--fg);border-color:var(--line);background:var(--panel)}
+
+.eyebrow{font-family:var(--mono);font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--faint)}
+h1{font-size:clamp(22px,3vw,30px);font-weight:500;letter-spacing:-.02em;margin:0;text-wrap:balance}
+.lede{color:var(--muted);max-width:68ch;margin:6px 0 0}
+
+.bar{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:7px;overflow:hidden}
+.seg button{background:none;border:0;padding:6px 11px;cursor:pointer;color:var(--muted);font-size:13px}
+.seg button+button{border-left:1px solid var(--line)}
+.seg button[aria-pressed="true"]{background:var(--raised);color:var(--fg)}
+.seg button:disabled{cursor:not-allowed;color:var(--faint)}
+.note{font-size:12.5px;color:var(--muted);border-left:2px solid var(--warn);padding:2px 0 2px 10px;max-width:90ch}
+
+.chips{display:flex;flex-wrap:wrap;gap:6px;align-items:center;min-height:28px}
+.chip{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line);background:var(--accent-soft);border-radius:999px;padding:3px 6px 3px 10px;font-size:12.5px}
+.chip button{background:none;border:0;cursor:pointer;color:var(--muted);padding:0 4px;font-size:14px;line-height:1}
+.chip-clear{background:none;border:0;color:var(--accent);cursor:pointer;font-size:12.5px;padding:3px 6px}
+.chips .hint{color:var(--faint);font-size:12.5px}
+
+/* outcome panel */
+.outcome{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));border:1px solid var(--line);border-radius:10px;background:var(--panel);overflow:hidden}
+.ocell{padding:14px 16px;display:flex;flex-direction:column;gap:6px;border-right:1px solid var(--line-soft)}
+.ocell:last-child{border-right:0}
+.ocell .lbl{font-size:12px;color:var(--muted)}
+.ocell .big{font-family:var(--mono);font-size:28px;font-weight:500;letter-spacing:-.02em;line-height:1.1}
+.ocell .sub{font-family:var(--mono);font-size:12px;color:var(--muted)}
+.ci{position:relative;height:6px;border-radius:3px;background:var(--line-soft)}
+.ci i{position:absolute;top:0;bottom:0;border-radius:3px;background:var(--accent-soft);border:1px solid var(--accent)}
+.ci b{position:absolute;top:-3px;width:2px;height:12px;background:var(--fg);border-radius:1px}
+.ocell.count .big{color:var(--fg)}
+.small-n{color:var(--warn)}
+
+/* chart */
+.card{border:1px solid var(--line);border-radius:10px;background:var(--panel)}
+.card-h{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;padding:12px 16px;border-bottom:1px solid var(--line-soft)}
+.card-h h2{font-size:14px;font-weight:500;margin:0}
+.card-h .legend{display:flex;gap:14px;flex-wrap:wrap;font-size:12px;color:var(--muted);margin-left:auto}
+.legend i{display:inline-block;width:14px;height:2px;vertical-align:middle;margin-right:6px;background:var(--accent)}
+.legend i.band{height:8px;background:var(--accent-soft);border:1px solid var(--accent)}
+.legend i.q{background:none;border-top:2px dashed var(--muted);height:0}
+.legend i.c{background:var(--faint);opacity:.6}
+.chartbox{position:relative;padding:8px 8px 4px}
+.chartbox svg{display:block;width:100%;height:auto}
+.tip{position:absolute;pointer-events:none;background:var(--raised);border:1px solid var(--line);border-radius:6px;padding:6px 8px;font-family:var(--mono);font-size:11.5px;line-height:1.5;white-space:nowrap}
+.toggle{display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--muted);cursor:pointer}
+
+/* table */
+.tablewrap{overflow-x:auto;border:1px solid var(--line);border-radius:10px;background:var(--panel)}
+table{border-collapse:collapse;width:max-content;min-width:100%;font-size:13px}
+thead th{position:sticky;top:0;background:var(--panel);z-index:1;text-align:left;font-weight:500;color:var(--muted);font-size:12px;padding:0;border-bottom:1px solid var(--line);white-space:nowrap}
+thead th .hc{display:flex;align-items:center;gap:2px;padding:8px 6px 8px 10px}
+thead th .sort{background:none;border:0;cursor:pointer;color:inherit;padding:2px 2px;text-align:left}
+thead th .flt{background:none;border:1px solid transparent;border-radius:5px;cursor:pointer;color:var(--faint);width:22px;height:22px;display:inline-grid;place-items:center}
+thead th .flt:hover{border-color:var(--line);color:var(--fg)}
+thead th.on .flt{color:var(--accent);border-color:var(--accent);background:var(--accent-soft)}
+thead th.on .sort{color:var(--fg)}
+tbody td{padding:7px 10px;border-bottom:1px solid var(--line-soft);white-space:nowrap;max-width:240px;overflow:hidden;text-overflow:ellipsis}
+tbody tr{cursor:pointer}
+tbody tr:hover td{background:var(--raised)}
+td.r{text-align:right}
+td.tk{font-family:var(--mono);font-weight:500}
+td.pos{color:var(--up)} td.neg{color:var(--down)} td.na{color:var(--faint)}
+.tag{display:inline-block;font-family:var(--mono);font-size:11px;padding:1px 6px;border:1px solid var(--line);border-radius:4px;color:var(--muted)}
+.est{color:var(--faint);font-size:11px;margin-left:3px}
+.empty{padding:32px;text-align:center;color:var(--muted)}
+
+/* popover */
+.pop{position:fixed;z-index:30;width:280px;max-width:calc(100vw - 32px);background:var(--raised);border:1px solid var(--line);border-radius:10px;box-shadow:0 12px 32px rgba(0,0,0,.35);padding:12px;display:flex;flex-direction:column;gap:10px}
+.pop h3{margin:0;font-size:13px;font-weight:500}
+.pop .row{display:flex;gap:8px;align-items:center}
+.pop input[type=number],.pop input[type=text]{width:100%;background:var(--panel);border:1px solid var(--line);border-radius:6px;color:var(--fg);padding:6px 8px;font-family:var(--mono);font-size:13px}
+.pop .presets{display:flex;flex-wrap:wrap;gap:6px}
+.pop .presets button{background:var(--panel);border:1px solid var(--line);border-radius:999px;padding:3px 9px;font-size:12px;cursor:pointer}
+.pop .presets button:hover{border-color:var(--accent)}
+.pop .opts{max-height:240px;overflow:auto;display:flex;flex-direction:column;gap:2px}
+.pop label.opt{display:flex;gap:8px;align-items:center;padding:4px 4px;border-radius:5px;cursor:pointer;font-size:13px}
+.pop label.opt:hover{background:var(--panel)}
+.pop label.opt span.c{margin-left:auto;font-family:var(--mono);font-size:11px;color:var(--faint)}
+.pop .act{display:flex;gap:8px;justify-content:flex-end}
+.btn{background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:5px 12px;cursor:pointer;font-size:13px}
+.btn.pri{background:var(--accent);border-color:var(--accent);color:#fff}
+.pop .hint{font-size:11.5px;color:var(--faint)}
+
+/* drawer */
+.scrim{position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:40}
+.drawer{position:fixed;top:0;right:0;bottom:0;width:min(640px,100vw);z-index:41;background:var(--bg);border-left:1px solid var(--line);overflow-y:auto;
+  padding:max(16px,env(safe-area-inset-top,0px)) max(20px,env(safe-area-inset-right,0px)) max(24px,env(safe-area-inset-bottom,0px)) 20px;display:flex;flex-direction:column;gap:16px}
+.drawer>*{flex-shrink:0}
+.drawer .dh{display:flex;align-items:flex-start;gap:12px}
+.drawer .dh h2{margin:0;font-family:var(--mono);font-size:22px;font-weight:500}
+.drawer .dh .x{margin-left:auto;background:none;border:1px solid var(--line);border-radius:6px;width:32px;height:32px;cursor:pointer;color:var(--muted)}
+.kv{display:grid;grid-template-columns:minmax(120px,max-content) 1fr;gap:6px 16px;font-size:13px}
+.kv dt{color:var(--muted)} .kv dd{margin:0;min-width:0;overflow-wrap:anywhere}
+.rets{display:grid;grid-template-columns:repeat(5,1fr);border:1px solid var(--line);border-radius:8px;overflow:hidden}
+.rets>div{padding:8px 10px;border-right:1px solid var(--line-soft)} .rets>div:last-child{border-right:0}
+.rets .lbl{font-size:11px;color:var(--muted)} .rets .v{font-family:var(--mono);font-size:16px}
+.headline{font-size:15px;line-height:1.5;margin:0;max-width:68ch;text-wrap:pretty}
+.doclink{color:var(--accent);font-size:13px;text-decoration:none;align-self:flex-start}
+.doclink:hover{text-decoration:underline}
+.chain .clip{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.notes{font-size:13px;color:var(--muted);line-height:1.55;max-width:68ch}
+.chain{display:flex;flex-direction:column;border:1px solid var(--line);border-radius:8px;overflow:hidden}
+.chain button{display:grid;grid-template-columns:92px 1fr auto;gap:10px;text-align:left;background:none;border:0;border-bottom:1px solid var(--line-soft);padding:8px 10px;cursor:pointer;font-size:13px}
+.chain button:last-child{border-bottom:0}
+.chain button[aria-current="true"]{background:var(--accent-soft)}
+.chain button:hover{background:var(--raised)}
+
+.today{display:flex;flex-direction:column;gap:16px}
+.cols3{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:12px}
+.cols3 .card{padding:14px 16px;min-height:140px}
+.cols3 h3{margin:0 0 6px;font-size:13px;font-weight:500}
+.cols3 p{margin:0;color:var(--muted);font-size:13px}
+
+.brief-h{display:flex;align-items:baseline;gap:14px;padding-top:4px}
+.brief-t{font-family:var(--mono);font-size:13px;letter-spacing:.14em;text-transform:uppercase;color:var(--muted);font-weight:500}
+.brief-time{font-size:13px;color:var(--faint)}
+.brief{display:flex;flex-direction:column;gap:16px}
+.bgroup{border:1px solid var(--line);border-left:3px solid var(--gc,var(--accent));border-radius:10px;background:var(--panel);overflow:hidden}
+.bgroup h3{margin:0;padding:12px 18px;font-family:var(--mono);font-size:13px;letter-spacing:.12em;text-transform:uppercase;font-weight:600;border-bottom:1px solid var(--line-soft)}
+.bgroup h3 span{color:var(--faint);font-weight:400;letter-spacing:0;margin-left:6px}
+.bgrid{display:grid;grid-template-columns:1fr 1fr;column-gap:24px;padding:0 18px}
+.bitem{padding:12px 0;border-bottom:1px solid var(--line-soft);font-size:15px;line-height:1.55;min-width:0}
+.bitem .tk{font-family:var(--mono);font-weight:600;color:var(--teal);text-decoration:none}
+.bitem .tk:hover{text-decoration:underline}
+.bitem .pill{display:inline-block;font-family:var(--mono);font-weight:500;color:var(--up);background:var(--pill);border:1px solid var(--line);border-radius:999px;padding:0 9px;margin:0 2px 0 6px}
+.bitem .pill.neg{color:var(--down)}
+.bitem .pill.na{color:var(--faint)}
+.bitem b{color:var(--up);font-weight:600}
+.bitem .sub{display:block;font-size:12px;color:var(--faint);margin-top:2px}
+.bitem.dim{opacity:.62}
+.tempty{color:var(--faint);font-size:13px;padding:14px 0}
+@media (max-width:760px){.bgrid{grid-template-columns:1fr}}
+footer{color:var(--faint);font-size:12px;border-top:1px solid var(--line);padding-top:14px}
+@media (max-width:640px){.rets{grid-template-columns:repeat(3,1fr)} .ocell{border-right:0;border-bottom:1px solid var(--line-soft)}}
+@media (prefers-reduced-motion:no-preference){.drawer{animation:slide .18s ease-out}@keyframes slide{from{transform:translateX(24px);opacity:.6}}}
+</style>
+
+<div class="wrap">
+  <header class="top">
+    <div class="brand"><b>Episodic Pivots</b><span>прототип</span></div>
+    <nav class="tabs" role="tablist">
+      <button role="tab" id="tab-base" aria-selected="true">База событий</button>
+      <button role="tab" id="tab-today" aria-selected="false">Сегодня</button>
+    </nav>
+  </header>
+
+  <section id="view-base" class="wrap" style="gap:18px">
+    <div>
+      <div class="eyebrow">Часть 1 · база</div>
+      <h1>Что происходит с акцией после новости</h1>
+      <p class="lede">Выберите значения в колонках таблицы: панель и график ниже пересчитываются по оставшимся событиям. Клик по строке открывает график тикера и все его события в базе.</p>
+    </div>
+
+    <div class="bar">
+      <span class="eyebrow">Источник</span>
+      <div class="seg" id="src">
+        <button aria-pressed="false" data-src="p" id="src-pool">Полный пул · <span id="n-p" class="num"></span></button>
+        <button aria-pressed="false" data-src="g" id="src-gallery">Галерея · <span id="n-g" class="num"></span></button>
+      </div>
+      <span class="eyebrow">Рост — это больше</span>
+      <div class="seg" id="thr">
+        <button aria-pressed="true" data-t="0">0%</button>
+        <button aria-pressed="false" data-t="5">5%</button>
+        <button aria-pressed="false" data-t="10">10%</button>
+      </div>
+    </div>
+    <p class="note" id="srcnote"></p>
+
+    <div class="chips" id="chips"></div>
+
+    <div class="outcome" id="outcome" aria-live="polite"></div>
+
+    <div class="card">
+      <div class="card-h">
+        <h2>Средняя траектория выборки</h2>
+        <label class="toggle"><input type="checkbox" id="showLines" checked> линии событий, если их до 150</label>
+        <div class="legend">
+          <span><i></i>медиана</span><span><i class="band"></i>25–75%</span><span><i class="q"></i>QQQ, медиана</span><span><i class="c"></i>отдельные события</span>
+        </div>
+      </div>
+      <div class="chartbox" id="pathbox"></div>
+    </div>
+
+    <div class="tablewrap" id="tablewrap">
+      <table id="tbl"><thead></thead><tbody></tbody></table>
+    </div>
+  </section>
+
+  <section id="view-today" class="today" hidden>
+    <div class="brief-h"><span class="brief-t">Утренняя лента</span><span class="brief-time num" id="todayTime"></span></div>
+    <div class="bar">
+      <span class="eyebrow">Гэп от</span>
+      <div class="seg" id="tgap"><button data-g="0" aria-pressed="false">0%</button><button data-g="3" aria-pressed="false">3%</button><button data-g="5" aria-pressed="true">5%</button></div>
+      <label class="toggle"><input type="checkbox" id="todayEv"> только события (без отчётов, финансирования, кадровых)</label>
+    </div>
+    <div id="todayCols" class="brief"></div>
+    <p class="note" id="todayMeta"></p>
+  </section>
+
+  <footer id="foot"></footer>
+</div>
+
+<div id="pop" class="pop" hidden role="dialog" aria-modal="false"></div>
+<div id="scrim" class="scrim" hidden></div>
+<aside id="drawer" class="drawer" hidden aria-label="Карточка события"></aside>
+
+<script>
+const SRC = {g: /*GALLERY*/null, p: /*POOL*/null};
+const TODAY = /*TODAY*/null;
+const META = /*META*/null;
+
+/* ---------- helpers ---------- */
+const $ = s => document.querySelector(s);
+const nf1 = new Intl.NumberFormat('ru-RU',{maximumFractionDigits:1});
+const nf0 = new Intl.NumberFormat('ru-RU',{maximumFractionDigits:0});
+const isNum = v => typeof v === 'number' && isFinite(v);
+const pct = v => isNum(v) ? (v>0?'+':'') + nf1.format(v) + '%' : '—';
+const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+function fmtCap(m){ if(!isNum(m)) return '—'; return m>=1000 ? nf1.format(m/1000)+' млрд' : nf0.format(m)+' млн'; }
+function fmtMoney(m){ if(!isNum(m)) return '—'; return m>=1000 ? '$'+nf1.format(m/1000)+'B' : '$'+nf1.format(m)+'M'; }
+function fmtDate(s){ if(!s) return '—'; const [y,m,d]=s.split('-'); return `${d}.${m}.${y}`; }
+function median(a){ if(!a.length) return null; const s=[...a].sort((x,y)=>x-y), h=s.length>>1; return s.length%2?s[h]:(s[h-1]+s[h])/2; }
+function quant(a,q){ if(!a.length) return null; const s=[...a].sort((x,y)=>x-y), p=(s.length-1)*q, lo=Math.floor(p), hi=Math.ceil(p); return s[lo]+(s[hi]-s[lo])*(p-lo); }
+function wilson(k,n){ if(!n) return [0,0]; const z=1.96, p=k/n, d=1+z*z/n, c=(p+z*z/(2*n))/d, h=z*Math.sqrt(p*(1-p)/n+z*z/(4*n*n))/d; return [Math.max(0,c-h),Math.min(1,c+h)]; }
+
+/* ---------- columns ---------- */
+const COLS = [
+  {k:'ticker', l:'Тикер', t:'text'},
+  {k:'date', l:'Дата', t:'date'},
+  {k:'year', l:'Год', t:'cat', hidden:true},
+  {k:'session', l:'Сессия', t:'cat', s:'p'},
+  {k:'pattern', l:'Паттерн', t:'cat', s:'g'},
+  {k:'event', l:'Событие', t:'cat', s:'p'},
+  {k:'reason', l:'Почему не событие', t:'cat', s:'p'},
+  {k:'news_type', l:'Тип новости', t:'cat'},
+  {k:'character', l:'Характер', t:'cat'},
+  {k:'counterparty', l:'Контрагент', t:'text'},
+  {k:'cp_type', l:'Тип контрагента', t:'cat'},
+  {k:'giant_party', l:'Гигант — сторона сделки', t:'cat', s:'p'},
+  {k:'giant', l:'Гигант в тексте', t:'cat', s:'p'},
+  {k:'conf', l:'Уверенность модели', t:'cat', s:'p', hidden:false},
+  {k:'items', l:'Пункты 8-K', t:'multi', s:'p'},
+  {k:'ma', l:'Признаки M&A', t:'cat', s:'p'},
+  {k:'n_docs', l:'Документов', t:'num', unit:'шт.', fmt:v=>isNum(v)?nf0.format(v):'—', s:'p'},
+  {k:'cap', l:'Кап., $', t:'num', unit:'млрд $', scale:1000, fmt:fmtCap,
+    presets:[['до 0,3',null,.3],['0,3–2',.3,2],['2–10',2,10],['10–30',10,30],['больше 30',30,null]]},
+  {k:'guar', l:'Гарант.', t:'num', unit:'млн $', fmt:fmtMoney},
+  {k:'ceil', l:'Потолок', t:'num', unit:'млн $', fmt:fmtMoney},
+  {k:'guar_cap', l:'Гарант./кап.', t:'num', unit:'%', fmt:v=>isNum(v)?nf0.format(v)+'%':'—',
+    presets:[['до 10',null,10],['10–50',10,50],['50–100',50,100],['больше 100',100,null]]},
+  {k:'ceil_cap', l:'Потолок/кап.', t:'num', unit:'%', fmt:v=>isNum(v)?nf0.format(v)+'%':'—',
+    presets:[['до 10',null,10],['10–50',10,50],['50–100',50,100],['больше 100',100,null]]},
+  {k:'term', l:'Срок, лет', t:'num', unit:'лет', fmt:v=>isNum(v)?nf1.format(v):'—'},
+  {k:'binding', l:'Обязательность', t:'cat'},
+  {s:'g', k:'pay', l:'Оплата', t:'multi'},
+  {k:'money_dir', l:'Направление денег', t:'cat'},
+  {k:'disclosed', l:'Сумма раскрыта', t:'cat'},
+  {s:'g', k:'concurrent', l:'Размещение', t:'cat'},
+  {k:'gap', l:'Гэп', t:'num', unit:'%', fmt:pct, ret:true},
+  {k:'r0', l:'День 0', t:'num', unit:'%', fmt:pct, ret:true},
+  {k:'r2w', l:'2 недели', t:'num', unit:'%', fmt:pct, ret:true},
+  {k:'r1m', l:'1 месяц', t:'num', unit:'%', fmt:pct, ret:true},
+  {k:'r3m', l:'3 месяца', t:'num', unit:'%', fmt:pct, ret:true},
+  {k:'qqq20', l:'QQQ > 20 SMA', t:'cat'},
+  {k:'qqq50', l:'QQQ > 50 SMA', t:'cat'},
+];
+let VIS = [];
+const HORIZ = [['r0','День 0','день 0'],['r2w','2 недели','10-й торговый день'],['r1m','1 месяц','21-й торговый день'],['r3m','3 месяца','63-й торговый день']];
+
+/* ---------- state ---------- */
+const prep = data => data.map((r,i)=>({...r, _i:i, year: r.date ? r.date.slice(0,4) : null,
+  guar_cap: isNum(r.guar)&&isNum(r.cap)&&r.cap>0 ? r.guar/r.cap*100 : null,
+  ceil_cap: isNum(r.ceil)&&isNum(r.cap)&&r.cap>0 ? r.ceil/r.cap*100 : null }));
+const DS = {g: prep(SRC.g), p: prep(SRC.p)};
+let src = 'p', rows = DS.p;
+try{ const s=JSON.parse(localStorage.getItem('ep-src')||'"p"'); if(DS[s]) src=s; }catch(e){}
+const NOTES = {
+  p: 'Все найденные 8-K с упоминанием крупного контрагента за 2023–2026, без явных M&A, дублей и чисто кадровых документов. Отбор сделан до того, как стала известна реакция, поэтому здесь есть и новости, после которых ничего не произошло. Колонка «Гигант в тексте» показывает компанию, по которой документ нашёлся: это не всегда сам контрагент сделки. Каждый документ прочитала модель Claude Sonnet: она решила, событие ли это, определила тип сделки, настоящего контрагента и суммы. По умолчанию показаны только события; фильтр «Событие» снимается крестиком. На проверке модель не пропустила ни одного из 9 реальных событий, но иногда ошибается в обратную сторону. ',
+  g: 'Галерея отобрана вручную, когда исход уже был известен, поэтому доли роста здесь завышены. Она нужна для идей и примеров, а статистику честнее смотреть на полном пуле.'};
+function setSource(s){
+  src=s; rows=DS[s]; filters = s==='p' ? {event:{type:'cat',set:new Set(['да'])}} : {}; if(typeof closeDrawer==='function') closeDrawer();
+  VIS = COLS.filter(c=>!c.hidden && (!c.s || c.s===s));
+  document.querySelectorAll('#src button').forEach(b=>b.setAttribute('aria-pressed', b.dataset.src===s));
+  $('#srcnote').textContent = NOTES[s];
+  try{ localStorage.setItem('ep-src', JSON.stringify(s)); }catch(e){}
+  update();
+}
+let filters = {};   // key -> {type, min,max | set | q}
+let sortKey = 'date', sortDir = -1, thr = 0;
+try{ const s=JSON.parse(localStorage.getItem('ep-proto')||'{}'); if(s.thr!=null) thr=s.thr; }catch(e){}
+
+function passes(r, skip){
+  for(const [k,f] of Object.entries(filters)){
+    if(k===skip) continue;
+    const v = r[k];
+    if(f.type==='num'){ if(!isNum(v)) return false; if(f.min!=null && v<f.min) return false; if(f.max!=null && v>f.max) return false; }
+    else if(f.type==='cat'){ if(!f.set.has(v ?? '—')) return false; }
+    else if(f.type==='multi'){ const a=v&&v.length?v:['—']; if(!a.some(x=>f.set.has(x))) return false; }
+    else if(f.type==='text'){ if(!String(v??'').toLowerCase().includes(f.q.toLowerCase())) return false; }
+  }
+  return true;
+}
+const filtered = () => rows.filter(r=>passes(r));
+
+/* ---------- outcome panel ---------- */
+function renderOutcome(sel){
+  const withPx = sel.filter(r=>r.ok);
+  let h = `<div class="ocell count"><div class="lbl">Событий в выборке</div><div class="big">${sel.length}</div>
+    <div class="sub">с ценами: ${withPx.length}</div><div class="sub">тикеров: ${new Set(sel.map(r=>r.ticker)).size}</div></div>`;
+  for(const [k,label,hint] of HORIZ){
+    const vals = sel.map(r=>r[k]).filter(isNum);
+    const n=vals.length, up=vals.filter(v=>v>thr).length;
+    if(!n){ h+=`<div class="ocell"><div class="lbl">${label}</div><div class="big" style="color:var(--faint)">—</div><div class="sub">нет данных</div></div>`; continue; }
+    const p=up/n, [lo,hi]=wilson(up,n), md=median(vals);
+    const col = p>=.6?'var(--up)':p<=.4?'var(--down)':'var(--fg)';
+    h+=`<div class="ocell" title="${hint}: доля событий, где рост больше ${thr}%. Интервал — 95% (Вильсон).">
+      <div class="lbl">${label} · рост &gt; ${thr}%</div>
+      <div class="big" style="color:${col}">${nf0.format(p*100)}%</div>
+      <div class="sub">${up} из ${n}${n<15?' <span class="small-n">· мало случаев</span>':''}</div>
+      <div class="ci" aria-hidden="true"><i style="left:${lo*100}%;width:${(hi-lo)*100}%"></i><b style="left:calc(${p*100}% - 1px)"></b></div>
+      <div class="sub">95%: ${nf0.format(lo*100)}–${nf0.format(hi*100)}% · медиана ${pct(md)}</div></div>`;
+  }
+  $('#outcome').innerHTML = h;
+}
+
+/* ---------- path chart ---------- */
+const PRE=META.pre, POST=META.post;
+function pathsOf(r, key='series'){
+  const out=new Map(); if(!r.ok||!r[key]) return out;
+  r[key].forEach((v,j)=>{ const d=j-r.offset0; if(d>=-PRE && d<POST && isNum(v)) out.set(d,v); });
+  return out;
+}
+function drawChart(box, sel, opts={}){
+  const W=900, H=opts.h||320, fs=opts.id?17:11, m={l:opts.id?64:48,r:opts.id?40:30,t:14,b:opts.id?36:30};
+  const days=[]; for(let d=-PRE; d<POST; d++) days.push(d);
+  const per = sel.map(r=>pathsOf(r)), perQ = sel.map(r=>pathsOf(r,'qqq'));
+  const stat = days.map(d=>{ const v=per.map(p=>p.get(d)).filter(isNum), q=perQ.map(p=>p.get(d)).filter(isNum);
+    return {d, n:v.length, md:median(v), lo:quant(v,.25), hi:quant(v,.75), q:median(q)}; });
+  const valid = stat.filter(s=>s.n>0);
+  box.innerHTML='';
+  if(!valid.length){ box.innerHTML='<div class="empty">Нет событий с ценами в этой выборке.</div>'; return; }
+  // y-range: robust, from IQR band and 10–90% of individual lines, single events fully
+  let ys=[]; valid.forEach(s=>{ys.push(s.lo,s.hi,s.q??0)});
+  const single = sel.length===1;
+  if(single) per.forEach(p=>p.forEach(v=>ys.push(v)));
+  let ymin = Math.min(...ys), ymax = Math.max(...ys);   // по полосе 25–75% и QQQ; отдельные линии обрезаются краем
+  ymin=Math.min(ymin,-5); ymax=Math.max(ymax,5);
+  const span=ymax-ymin; ymin-=span*.06; ymax+=span*.06;
+  const x=d=>m.l+(d+PRE)/(PRE+POST-1)*(W-m.l-m.r), y=v=>m.t+(ymax-Math.max(ymin,Math.min(ymax,v)))/(ymax-ymin)*(H-m.t-m.b);
+  const step = (()=>{ const raw=(ymax-ymin)/5, p=Math.pow(10,Math.floor(Math.log10(raw))), f=raw/p; return (f<1.5?1:f<3.5?2:f<7.5?5:10)*p; })();
+  let g='';
+  for(let v=Math.ceil(ymin/step)*step; v<=ymax; v+=step){ const yy=y(v);
+    g+=`<line x1="${m.l}" x2="${W-m.r}" y1="${yy}" y2="${yy}" stroke="var(--line-soft)"/>
+        <text x="${m.l-8}" y="${yy+4}" text-anchor="end" font-size="${fs}" fill="var(--faint)" font-family="var(--mono)">${v>0?'+':''}${nf0.format(v)}%</text>`; }
+  g+=`<line x1="${m.l}" x2="${W-m.r}" y1="${y(0)}" y2="${y(0)}" stroke="var(--line)"/>`;
+  for(const [d,t] of [[-20,'−20'],[0,'день 0'],[9,'2 нед'],[20,'1 мес'],[41,'2 мес'],[62,'3 мес']]){
+    if(d<-PRE||d>=POST) continue; const xx=x(d);
+    g+=`<line x1="${xx}" x2="${xx}" y1="${m.t}" y2="${H-m.b}" stroke="${d===0?'var(--faint)':'var(--line-soft)'}" ${d===0?'stroke-dasharray="3 3"':''}/>
+        <text x="${xx}" y="${H-m.b+18}" text-anchor="middle" font-size="${fs}" fill="var(--faint)" font-family="var(--mono)">${t}</text>`; }
+  const line = (pts)=>pts.map((p,i)=>(i?'L':'M')+x(p[0]).toFixed(1)+','+y(p[1]).toFixed(1)).join('');
+  let L='';
+  const showLines = (opts.lines ?? $('#showLines').checked) && sel.length<=150;
+  if(showLines && !single){
+    per.forEach((p,i)=>{ const pts=[...p.entries()].sort((a,b)=>a[0]-b[0]); if(pts.length<2) return;
+      L+=`<path d="${line(pts)}" fill="none" stroke="var(--muted)" stroke-opacity="${sel.length>40?.12:.22}" stroke-width="1"><title>${esc(sel[i].ticker)} ${fmtDate(sel[i].date)}</title></path>`; });
+  }
+  let band='';
+  if(!single){
+    const up=valid.map(s=>[s.d,s.hi]), dn=valid.map(s=>[s.d,s.lo]).reverse();
+    band=`<path d="${line(up)}${line(dn).replace('M','L')}Z" fill="var(--accent-soft)" stroke="none"/>`;
+  }
+  const qp=valid.filter(s=>isNum(s.q)).map(s=>[s.d,s.q]);
+  const mp=valid.map(s=>[s.d,s.md]);
+  const svg=`<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Траектория цены от 20 дней до до 63 дней после новости">
+    <defs><clipPath id="clp${opts.id||''}"><rect x="${m.l}" y="${m.t}" width="${W-m.l-m.r}" height="${H-m.t-m.b}"/></clipPath></defs>
+    ${g}<g clip-path="url(#clp${opts.id||''})">${band}${L}
+    <path d="${line(qp)}" fill="none" stroke="var(--muted)" stroke-width="1.5" stroke-dasharray="5 4"/>
+    <path d="${line(mp)}" fill="none" stroke="var(--accent)" stroke-width="2.25"/></g>
+    <line id="hov${opts.id||''}" y1="${m.t}" y2="${H-m.b}" stroke="var(--fg)" stroke-opacity=".35" hidden/>
+    <rect x="${m.l}" y="${m.t}" width="${W-m.l-m.r}" height="${H-m.t-m.b}" fill="transparent" class="hit"/></svg>`;
+  box.innerHTML = svg + '<div class="tip" hidden></div>';
+  const svgEl=box.querySelector('svg'), tip=box.querySelector('.tip'), hv=box.querySelector('line[id^=hov]');
+  const hit=box.querySelector('.hit');
+  hit.addEventListener('pointermove',e=>{
+    const rc=svgEl.getBoundingClientRect(), px=(e.clientX-rc.left)/rc.width*W;
+    const d=Math.round((px-m.l)/(W-m.l-m.r)*(PRE+POST-1))-PRE, s=stat.find(z=>z.d===d);
+    if(!s||!s.n){ tip.hidden=true; hv.setAttribute('hidden',''); return; }
+    hv.removeAttribute('hidden'); hv.setAttribute('x1',x(d)); hv.setAttribute('x2',x(d));
+    tip.innerHTML = single ? `день ${d}<br>${esc(sel[0].ticker)} ${pct(s.md)}<br>QQQ ${pct(s.q)}`
+      : `день ${d} · n=${s.n}<br>медиана ${pct(s.md)}<br>25–75%: ${pct(s.lo)} … ${pct(s.hi)}<br>QQQ ${pct(s.q)}`;
+    tip.hidden=false;
+    const bx=box.getBoundingClientRect(); let lx=e.clientX-bx.left+12; if(lx>bx.width-170) lx=e.clientX-bx.left-170;
+    tip.style.left=lx+'px'; tip.style.top=(e.clientY-bx.top-10)+'px';
+  });
+  hit.addEventListener('pointerleave',()=>{tip.hidden=true; hv.setAttribute('hidden','');});
+}
+
+/* ---------- table ---------- */
+function cellHTML(c,r){
+  const v=r[c.k];
+  if(c.k==='ticker') return `<td class="tk">${esc(v)}</td>`;
+  if(c.k==='date') return `<td class="num">${fmtDate(v)}${r.date_approx?'<span class="est" title="Дата приблизительная">≈</span>':''}</td>`;
+  if(c.k==='pattern') return `<td><span class="tag">${esc(v||'—')}</span></td>`;
+  if(c.t==='multi') return `<td>${v&&v.length?esc(v.join(', ')):'<span style="color:var(--faint)">—</span>'}</td>`;
+  if(c.t==='num'){
+    const txt=c.fmt?c.fmt(v):(isNum(v)?nf1.format(v):'—');
+    let cls='r num'; if(!isNum(v)) cls+=' na'; else if(c.ret) cls+= v>0?' pos':v<0?' neg':'';
+    const est = c.k==='cap' && r.cap_src&&r.cap_src.startsWith('оценка') ? '<span class="est" title="Оценка из галереи, не SEC × цена">≈</span>':'';
+    return `<td class="${cls}">${txt}${est}</td>`;
+  }
+  return `<td title="${esc(v)}">${v?esc(v):'<span style="color:var(--faint)">—</span>'}</td>`;
+}
+function renderTable(sel){
+  const th=VIS.map(c=>`<th class="${filters[c.k]?'on':''}" aria-sort="${sortKey===c.k?(sortDir>0?'ascending':'descending'):'none'}">
+    <div class="hc"><button class="sort" data-k="${c.k}">${c.l}${sortKey===c.k?(sortDir>0?' ↑':' ↓'):''}</button>
+    <button class="flt" data-k="${c.k}" aria-label="Фильтр: ${c.l}" title="Фильтр">
+      <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M1 2h10L7 6.5V10L5 11V6.5Z" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/></svg></button></div></th>`).join('');
+  $('#tbl thead').innerHTML=`<tr>${th}</tr>`;
+  const s=[...sel].sort((a,b)=>{ const x=a[sortKey], y=b[sortKey];
+    const xn=x==null||x==='', yn=y==null||y===''; if(xn&&yn) return 0; if(xn) return 1; if(yn) return -1;
+    return (x>y?1:x<y?-1:0)*sortDir; });
+  $('#tbl tbody').innerHTML = s.length ? s.map(r=>`<tr data-i="${r._i}" tabindex="0">${VIS.map(c=>cellHTML(c,r)).join('')}</tr>`).join('')
+    : `<tr><td colspan="${VIS.length}" class="empty">Под фильтры не попало ни одного события. Снимите один из фильтров выше.</td></tr>`;
+}
+
+/* ---------- chips ---------- */
+function describe(k,f){
+  const c=COLS.find(z=>z.k===k), sc=c.scale||1;
+  if(f.type==='num'){ const a=f.min!=null?nf1.format(f.min/sc):null, b=f.max!=null?nf1.format(f.max/sc):null;
+    return `${c.l}: ${a&&b?a+'–'+b:a?'от '+a:'до '+b} ${c.unit||''}`; }
+  if(f.type==='text') return `${c.l}: «${f.q}»`;
+  const v=[...f.set]; return `${c.l}: ${v.length>2? v.slice(0,2).join(', ')+' +'+(v.length-2) : v.join(', ')}`;
+}
+function renderChips(){
+  const ks=Object.keys(filters);
+  $('#chips').innerHTML = ks.length ? ks.map(k=>`<span class="chip">${esc(describe(k,filters[k]))}<button data-k="${k}" aria-label="Убрать фильтр">×</button></span>`).join('')
+    + `<button class="chip-clear" id="clearAll">Сбросить всё</button>`
+    : `<span class="hint">Фильтров нет. Нажмите на значок воронки в заголовке колонки.</span>`;
+}
+
+/* ---------- popover ---------- */
+let popKey=null;
+function openPop(k, anchor){
+  const c=COLS.find(z=>z.k===k), f=filters[k], pop=$('#pop'); popKey=k;
+  let body='';
+  if(c.t==='num'){
+    const sc=c.scale||1, vals=rows.filter(r=>passes(r,k)).map(r=>r[k]).filter(isNum);
+    const rng = vals.length? `в выборке: ${nf1.format(Math.min(...vals)/sc)} … ${nf1.format(Math.max(...vals)/sc)} ${c.unit}` : 'нет значений';
+    body=`<h3>${c.l}, ${c.unit}</h3>
+      <div class="row"><input type="number" id="f-min" step="any" placeholder="от" value="${f?.min!=null?f.min/sc:''}" aria-label="от">
+      <input type="number" id="f-max" step="any" placeholder="до" value="${f?.max!=null?f.max/sc:''}" aria-label="до"></div>
+      ${c.presets?`<div class="presets">${c.presets.map((p,i)=>`<button data-p="${i}">${p[0]}</button>`).join('')}</div>`:''}
+      <div class="hint">${rng}. Пустые значения при фильтре скрываются.</div>`;
+  } else if(c.t==='text'){
+    body=`<h3>${c.l}</h3><input type="text" id="f-q" placeholder="содержит…" value="${esc(f?.q||'')}">`;
+  } else if(c.t==='date'){
+    popKey='year'; return openPop('year',anchor);
+  } else {
+    const cnt=new Map(); rows.filter(r=>passes(r,k)).forEach(r=>{ const a=c.t==='multi'?(r[k]&&r[k].length?r[k]:['—']):[r[k]??'—']; a.forEach(v=>cnt.set(v,(cnt.get(v)||0)+1)); });
+    const all=new Set(); rows.forEach(r=>{ (c.t==='multi'?(r[k]&&r[k].length?r[k]:['—']):[r[k]??'—']).forEach(v=>all.add(v)); });
+    const opts=[...all].sort((a,b)=>(cnt.get(b)||0)-(cnt.get(a)||0) || String(a).localeCompare(String(b),'ru'));
+    body=`<h3>${c.l}</h3><div class="opts">${opts.map((v,i)=>`<label class="opt"><input type="checkbox" value="${esc(v)}" ${f?.set.has(v)?'checked':''}> ${esc(v)}<span class="c">${cnt.get(v)||0}</span></label>`).join('')}</div>
+      <div class="hint">Число справа — сколько событий останется при остальных фильтрах.${c.t==='multi'?' Событие проходит, если в нём есть любой из отмеченных способов.':''}</div>`;
+  }
+  pop.innerHTML = body + `<div class="act"><button class="btn" id="f-reset">Сбросить</button><button class="btn pri" id="f-apply">Применить</button></div>`;
+  pop.hidden=false;
+  const rc=anchor.getBoundingClientRect(), pw=Math.min(280, innerWidth-32);
+  let left=Math.min(Math.max(16,rc.left), innerWidth-pw-16), top=rc.bottom+6;
+  if(top+pop.offsetHeight>innerHeight-12) top=Math.max(12, rc.top-pop.offsetHeight-6);
+  pop.style.left=left+'px'; pop.style.top=top+'px';
+  (pop.querySelector('input')||pop.querySelector('button')).focus();
+  pop.querySelectorAll('.presets button').forEach(b=>b.onclick=()=>{ const p=c.presets[+b.dataset.p];
+    $('#f-min').value=p[1]??''; $('#f-max').value=p[2]??''; applyPop(); });
+}
+function applyPop(){
+  const k=popKey, c=COLS.find(z=>z.k===k), sc=c.scale||1;
+  if(c.t==='num'){ const a=$('#f-min').value, b=$('#f-max').value;
+    if(a===''&&b==='') delete filters[k]; else filters[k]={type:'num',min:a===''?null:+a*sc,max:b===''?null:+b*sc}; }
+  else if(c.t==='text'){ const q=$('#f-q').value.trim(); if(q) filters[k]={type:'text',q}; else delete filters[k]; }
+  else { const set=new Set([...$('#pop').querySelectorAll('input:checked')].map(i=>i.value));
+    if(set.size) filters[k]={type:c.t==='multi'?'multi':'cat',set}; else delete filters[k]; }
+  closePop(); update();
+}
+function closePop(){ $('#pop').hidden=true; popKey=null; }
+
+/* ---------- drawer ---------- */
+function openDrawer(i){
+  const r=rows[i], same=rows.filter(z=>z.ticker===r.ticker).sort((a,b)=>a.date<b.date?-1:1);
+  const kv=[['Дата',fmtDate(r.date)+(r.time?` ${r.time.slice(0,2)}:${r.time.slice(2)} NY`:'')+(r.day0&&r.day0!==r.date?` (день 0: ${fmtDate(r.day0)})`:'')],
+    ['Компания',r.company],['Сессия',r.session],['Гигант в тексте',r.giant],['Пункты 8-K',r.items&&r.items.length?r.items.join(', '):null],
+    ['Событие (модель)',r.event],['Почему не событие',r.reason],['Гигант — сторона сделки',r.giant_party],['Уверенность модели',r.conf],['Признаки M&A',r.ma],['Документов в событии',isNum(r.n_docs)&&r.n_docs>1?String(r.n_docs):null],['Паттерн',r.pattern],['Тип новости',r.news_type],['Характер',r.character],
+    ['Документ',r.doc],['Контрагент',r.counterparty],['Тип контрагента',r.cp_type],['Предмет сделки',r.subject],['Направление денег',r.money_dir],
+    ['Способ оплаты',r.pay&&r.pay.length?r.pay.join(', '):null],['Гарантированная сумма',fmtMoney(r.guar)],['Потолок',fmtMoney(r.ceil)],['Срок',isNum(r.term)?nf1.format(r.term)+' лет':null],
+    ['Обязательность',r.binding],['Одновременное размещение',r.concurrent],
+    ['Капитализация',isNum(r.cap)?fmtCap(r.cap)+' $'+(r.cap_src?` (${r.cap_src})`:''):null],
+    ['Гарант./кап.',isNum(r.guar_cap)?nf0.format(r.guar_cap)+'%':null],['Потолок/кап.',isNum(r.ceil_cap)?nf0.format(r.ceil_cap)+'%':null],
+    ['Ср. объём 30 дн.',isNum(r.vol30)?nf0.format(r.vol30)+' тыс. акций':null],['Объём дня 0',isNum(r.vol0)?nf0.format(r.vol0)+' тыс. акций':null],
+    ['QQQ > 20 / 50 SMA',r.qqq20?`${r.qqq20} / ${r.qqq50}`:null],['Источник записи',r.source]].filter(x=>x[1]&&x[1]!=='—');
+  const d=$('#drawer');
+  const eb = src==='g' ? `${esc(r.pattern||'')} · ${esc(r.news_type||'')}` : `${esc(r.doc||'8-K')} · ${esc(r.session||'')}`;
+  d.innerHTML=`<div class="dh"><div><div class="eyebrow">${eb}</div><h2>${esc(r.ticker)}</h2>
+      <div style="color:var(--muted)">${esc(r.counterparty||r.company||'без контрагента')} · ${fmtDate(r.date)}</div></div>
+      <button class="x" id="dclose" aria-label="Закрыть">✕</button></div>
+    <div class="rets">${[['gap','Гэп'],['r0','День 0'],['r2w','2 нед'],['r1m','1 мес'],['r3m','3 мес']].map(([k,l])=>`<div><div class="lbl">${l}</div><div class="v" style="color:${isNum(r[k])?(r[k]>0?'var(--up)':r[k]<0?'var(--down)':'var(--fg)'):'var(--faint)'}">${pct(r[k])}</div></div>`).join('')}</div>
+    <div class="card"><div class="card-h"><h2>Цена к закрытию накануне</h2><div class="legend"><span><i></i>${esc(r.ticker)}</span><span><i class="q"></i>QQQ</span></div></div><div class="chartbox" id="dchart"></div></div>
+    ${r.summary?`<p class="headline">${esc(r.summary)}</p>`:''}
+    ${r.headline && !/^(Entry into|Item\s|Regulation FD|Other Events|Results of Operations)/i.test(r.headline)?`<p class="notes">${r.summary?'Заголовок пресс-релиза: ':''}${esc(r.headline)}</p>`:''}
+    ${r.notes?`<p class="notes">${esc(r.notes)}</p>`:''}
+    ${r.url?`<a class="doclink" href="${esc(r.url)}" target="_blank" rel="noopener">Открыть ${esc(r.doc||'8-K')} на sec.gov ↗</a>`:''}
+    <dl class="kv">${kv.map(([a,b])=>`<dt>${a}</dt><dd>${esc(b)}</dd>`).join('')}</dl>
+    ${same.length>1?`<div><div class="eyebrow" style="margin-bottom:8px">Все события ${esc(r.ticker)} в базе · ${same.length}</div><div class="chain">${same.map(z=>`<button data-i="${z._i}" aria-current="${z._i===r._i}"><span class="num">${fmtDate(z.date)}</span><span class="clip">${esc(z.counterparty||z.summary||z.headline||z.giant||'')}</span><span class="num" style="color:${isNum(z.r1m)?(z.r1m>0?'var(--up)':'var(--down)'):'var(--faint)'}">${isNum(z.r1m)?'1 мес '+pct(z.r1m):''}</span></button>`).join('')}</div></div>`:''}`;
+  d.hidden=false; $('#scrim').hidden=false;
+  if(r.ok) drawChart($('#dchart'),[r],{h:260,id:'d',lines:false}); else $('#dchart').innerHTML='<div class="empty">Цен по этому тикеру нет: бумага снята с торгов или Yahoo её не отдаёт.</div>';
+  $('#dclose').onclick=closeDrawer; $('#dclose').focus();
+  d.querySelectorAll('.chain button').forEach(b=>b.onclick=()=>openDrawer(+b.dataset.i));
+}
+function closeDrawer(){ $('#drawer').hidden=true; $('#scrim').hidden=true; }
+
+/* ---------- wiring ---------- */
+function update(){
+  const sel=filtered();
+  renderChips(); renderOutcome(sel); drawChart($('#pathbox'),sel); renderTable(sel);
+}
+document.addEventListener('click',e=>{
+  const fb=e.target.closest('.flt'); if(fb){ e.stopPropagation(); if(popKey===fb.dataset.k||(popKey==='year'&&fb.dataset.k==='date')) closePop(); else openPop(fb.dataset.k,fb); return; }
+  const sb=e.target.closest('.sort'); if(sb){ const k=sb.dataset.k; if(sortKey===k) sortDir*=-1; else { sortKey=k; sortDir=COLS.find(c=>c.k===k).t==='num'?-1:1; } renderTable(filtered()); return; }
+  if(e.target.id==='f-apply') return applyPop();
+  if(e.target.id==='f-reset'){ delete filters[popKey]; closePop(); update(); return; }
+  if(e.target.id==='clearAll'){ filters={}; update(); return; }
+  const cb=e.target.closest('.chip button'); if(cb){ delete filters[cb.dataset.k]; update(); return; }
+  if(!e.target.closest('#pop') && !$('#pop').hidden) closePop();
+  const tr=e.target.closest('tbody tr[data-i]'); if(tr) openDrawer(+tr.dataset.i);
+});
+document.addEventListener('keydown',e=>{
+  if(e.key==='Escape'){ if(!$('#pop').hidden) closePop(); else if(!$('#drawer').hidden) closeDrawer(); }
+  if(e.key==='Enter' && !$('#pop').hidden && e.target.closest('#pop') && e.target.tagName==='INPUT' && e.target.type!=='checkbox') applyPop();
+  if(e.key==='Enter' && e.target.matches('tbody tr[data-i]')) openDrawer(+e.target.dataset.i);
+});
+$('#scrim').onclick=closeDrawer;
+$('#showLines').onchange=()=>drawChart($('#pathbox'),filtered());
+document.querySelectorAll('#thr button').forEach(b=>{ b.setAttribute('aria-pressed', +b.dataset.t===thr);
+  b.onclick=()=>{ thr=+b.dataset.t; document.querySelectorAll('#thr button').forEach(z=>z.setAttribute('aria-pressed',z===b));
+  try{localStorage.setItem('ep-proto',JSON.stringify({thr}))}catch(e){} renderOutcome(filtered()); }; });
+function showTab(t){ const base=t!=='today'; $('#view-base').hidden=!base; $('#view-today').hidden=base;
+  $('#tab-base').setAttribute('aria-selected',base); $('#tab-today').setAttribute('aria-selected',!base); }
+$('#tab-base').onclick=()=>{ location.hash=''; showTab('base'); };
+$('#tab-today').onclick=()=>{ location.hash='today'; showTab('today'); };
+addEventListener('hashchange',()=>showTab(location.hash.slice(1)));
+showTab(location.hash.slice(1));
+$('#n-g').textContent=DS.g.length; $('#n-p').textContent=DS.p.length;
+document.querySelectorAll('#src button').forEach(b=>b.onclick=()=>setSource(b.dataset.src));
+$('#foot').textContent=`Цены: Yahoo Finance, дневные закрытия; день 0 — первый торговый день, когда рынок мог отреагировать (для 8-K, поданных после 16:00 по Нью-Йорку, — следующий день); доходности к закрытию накануне. Капитализация: акции из отчётности SEC × закрытие накануне, со сверкой по Yahoo; «≈» — оценка из галереи. Бумаги, снятые с торгов, пока без цен. Данные собраны ${META.built}.`;
+setSource(src);
+
+/* ---------- today ---------- */
+function histFor(r){
+  const cap=r.cap; if(!isNum(cap)||!isNum(r.guar)&&!isNum(r.ceil)) return '';
+  const useG=isNum(r.guar), v=(useG?r.guar:r.ceil)/cap*100, key=useG?'guar_cap':'ceil_cap';
+  const [lo,hi]= v<10?[0,10]: v<50?[10,50]:[50,1e9];
+  const sel=DS.p.filter(z=>z.event==='да'&&isNum(z[key])&&z[key]>=lo&&z[key]<hi&&isNum(z.r2w));
+  if(sel.length<5) return '';
+  const up=sel.filter(z=>z.r2w>0).length;
+  return `В базе при ${useG?'гарантированной сумме':'потолке'} ${hi>1e8?'от 50%':lo+'–'+hi+'%'} капитализации рост за 2 недели в ${nf0.format(up/sel.length*100)}% случаев (${up} из ${sel.length}).`;
+}
+let tgap=5;
+function hl(s){
+  s=esc(s||'');
+  s=s.replace(/(\$\s?\d[\d.,]*\s?(?:млрд|млн|тыс\.|B|M|K|billion|million)?|\d[\d.,]*\s?%)/g,'<b>$1</b>');
+  s=s.replace(/(^|[^А-Яа-яЁё\w])(рекорд[а-яё]*|превыс[а-яё]*|повыс[а-яё]*|повышает|увелич[а-яё]*|одобр[а-яё]*|контракт[а-яё]*|партнёрств[а-яё]*|соглашени[а-яё]*|лиценз[а-яё]*|грант[а-яё]*|инвестиц[а-яё]*|заказ[а-яё]*|beats?|raises?|record)(?=[^А-Яа-яЁё\w]|$)/gi,'$1<b>$2</b>');
+  return s;
+}
+function renderToday(){
+  if(!TODAY){ $('#todayTime').textContent=''; $('#todayMeta').textContent='Лента ещё не собиралась: запустите today.py около 9:00 по Нью-Йорку.'; $('#todayCols').innerHTML=''; return; }
+  $('#todayTime').textContent=TODAY.generated.slice(11)+' NY · '+fmtDate(TODAY.generated.slice(0,10));
+  $('#todayMeta').textContent=`8-K и 6-K, поданные с ${TODAY.since} по Нью-Йорку. Гэп — последняя премаркет-цена к закрытию накануне. Описание — разметка модели. Клик по тикеру открывает документ на sec.gov.`;
+  const evOnly=$('#todayEv').checked;
+  const rows=TODAY.rows.filter(r=>(!evOnly||r.event==='да') && (tgap===0 ? true : (isNum(r.pm_gap)&&r.pm_gap>=tgap)))
+    .map(r=>({...r, guar_cap:isNum(r.guar)&&isNum(r.cap)&&r.cap>0?r.guar/r.cap*100:null, ceil_cap:isNum(r.ceil)&&isNum(r.cap)&&r.cap>0?r.ceil/r.cap*100:null}));
+  const groups=[['Large cap','var(--accent)',r=>isNum(r.cap)&&r.cap>=10000],['Mid cap','var(--up)',r=>isNum(r.cap)&&r.cap>=2000&&r.cap<10000],['Small cap','var(--amber)',r=>!isNum(r.cap)||r.cap<2000]];
+  const html=groups.map(([h,c,f])=>{
+    const g=rows.filter(f).sort((a,b)=>(b.pm_gap??-1e9)-(a.pm_gap??-1e9));
+    if(!g.length) return '';
+    return `<div class="bgroup" style="--gc:${c}"><h3>${h}<span>(${g.length})</span></h3><div class="bgrid">${g.map(r=>{
+      const pc=isNum(r.pm_gap)?(r.pm_gap<0?'pill neg':'pill'):'pill na';
+      const pv=isNum(r.pm_gap)?(r.pm_gap>0?'':'')+nf1.format(r.pm_gap)+'%':'—';
+      const extra=[];
+      if(r.event==='да'&&isNum(r.guar_cap)) extra.push(`гарантировано ${nf0.format(r.guar_cap)}% капитализации`);
+      else if(r.event==='да'&&isNum(r.ceil_cap)) extra.push(`до ${nf0.format(r.ceil_cap)}% капитализации`);
+      if(r.event!=='да') extra.push(r.event==='M&A'?'M&A':(r.reason||'не событие'));
+      else if(r.family) extra.push(r.family);
+      if(isNum(r.pm_vol)&&isNum(r.vol30)&&r.vol30>0) extra.push(`премаркет ${nf1.format(r.pm_vol/r.vol30*100)}% дневного объёма`);
+      return `<div class="bitem"><a class="tk" href="${esc(r.url)}" target="_blank" rel="noopener">${esc(r.ticker)}</a><span class="${pc}">${pv}</span>: ${hl(r.summary||r.company)}${extra.length?`<span class="sub">${esc(extra.join(' · '))}</span>`:''}</div>`;}).join('')}</div></div>`;
+  }).join('');
+  $('#todayCols').innerHTML = html || '<div class="tempty">Нет бумаг с таким гэпом. Уменьшите порог.</div>';
+}
+document.querySelectorAll('#tgap button').forEach(b=>b.onclick=()=>{ tgap=+b.dataset.g; document.querySelectorAll('#tgap button').forEach(z=>z.setAttribute('aria-pressed',z===b)); renderToday(); });
+$('#todayEv').onchange=renderToday;
+
+renderToday();
+</script>
