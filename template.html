@@ -170,6 +170,14 @@ td.pos{color:var(--up)} td.neg{color:var(--down)} td.na{color:var(--faint)}
 .bitem b{color:var(--up);font-weight:600}
 .bitem .sub{display:block;font-size:12px;color:var(--faint);margin-top:2px}
 .bitem.dim{opacity:.62}
+.tbar{display:flex;flex-wrap:wrap;gap:10px 22px;align-items:center}
+.tctl{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.bitem .cname{color:var(--fg)}
+.bitem ul.nws{list-style:none;margin:6px 0 0;padding:0;display:flex;flex-direction:column;gap:5px}
+.bitem ul.nws li{font-size:14px;line-height:1.45}
+.bitem ul.nws a{color:var(--fg);text-decoration:none}
+.bitem ul.nws a:hover{text-decoration:underline;color:var(--accent)}
+.bitem ul.nws .src{color:var(--faint);font-size:12px;white-space:nowrap}
 .tempty{color:var(--faint);font-size:13px;padding:14px 0}
 @media (max-width:760px){.bgrid{grid-template-columns:1fr}}
 footer{color:var(--faint);font-size:12px;border-top:1px solid var(--line);padding-top:14px}
@@ -230,10 +238,11 @@ footer{color:var(--faint);font-size:12px;border-top:1px solid var(--line);paddin
 
   <section id="view-today" class="today" hidden>
     <div class="brief-h"><span class="brief-t">Утренняя лента</span><span class="brief-time num" id="todayTime"></span></div>
-    <div class="bar">
-      <span class="eyebrow">Гэп от</span>
-      <div class="seg" id="tgap"><button data-g="0" aria-pressed="false">0%</button><button data-g="3" aria-pressed="false">3%</button><button data-g="5" aria-pressed="true">5%</button></div>
-      <label class="toggle"><input type="checkbox" id="todayEv"> только события (без отчётов, финансирования, кадровых)</label>
+    <div class="tbar">
+      <div class="tctl"><span class="eyebrow">Гэп от</span><div class="seg" id="tgap"><button data-v="3">3%</button><button data-v="5">5%</button><button data-v="10">10%</button></div></div>
+      <div class="tctl"><span class="eyebrow">Направление</span><div class="seg" id="tdir"><button data-v="up">вверх</button><button data-v="down">вниз</button><button data-v="both">оба</button></div></div>
+      <div class="tctl"><span class="eyebrow">Ср. дневной оборот от</span><div class="seg" id="tadv"><button data-v="1">$1M</button><button data-v="5">$5M</button><button data-v="20">$20M</button><button data-v="50">$50M</button><button data-v="100">$100M</button><button data-v="200">$200M</button></div></div>
+      <div class="tctl"><span class="eyebrow">Капитализация</span><div class="seg" id="tcap"><button data-v="all">все</button><button data-v="s">до $10B</button><button data-v="l">$10–100B</button><button data-v="m">от $100B</button></div></div>
     </div>
     <div id="todayCols" class="brief"></div>
     <p class="note" id="todayMeta"></p>
@@ -604,39 +613,39 @@ function histFor(r){
   const up=sel.filter(z=>z.r2w>0).length;
   return `В базе при ${useG?'гарантированной сумме':'потолке'} ${hi>1e8?'от 50%':lo+'–'+hi+'%'} капитализации рост за 2 недели в ${nf0.format(up/sel.length*100)}% случаев (${up} из ${sel.length}).`;
 }
-let tgap=5;
+const TS={gap:5,dir:'both',adv:5,cap:'all'};
+try{ Object.assign(TS, JSON.parse(localStorage.getItem('ep-today')||'{}')); }catch(e){}
 function hl(s){
   s=esc(s||'');
   s=s.replace(/(\$\s?\d[\d.,]*\s?(?:млрд|млн|тыс\.|B|M|K|billion|million)?|\d[\d.,]*\s?%)/g,'<b>$1</b>');
-  s=s.replace(/(^|[^А-Яа-яЁё\w])(рекорд[а-яё]*|превыс[а-яё]*|повыс[а-яё]*|повышает|увелич[а-яё]*|одобр[а-яё]*|контракт[а-яё]*|партнёрств[а-яё]*|соглашени[а-яё]*|лиценз[а-яё]*|грант[а-яё]*|инвестиц[а-яё]*|заказ[а-яё]*|beats?|raises?|record)(?=[^А-Яа-яЁё\w]|$)/gi,'$1<b>$2</b>');
   return s;
 }
+const nyFmt=new Intl.DateTimeFormat('ru-RU',{timeZone:'America/New_York',day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'});
+function money(v){ if(!isNum(v)) return '—'; return v>=1e12?'$'+nf1.format(v/1e12)+' трлн':v>=1e9?'$'+nf1.format(v/1e9)+' млрд':'$'+nf0.format(v/1e6)+' млн'; }
 function renderToday(){
-  if(!TODAY){ $('#todayTime').textContent=''; $('#todayMeta').textContent='Лента ещё не собиралась: запустите today.py около 9:00 по Нью-Йорку.'; $('#todayCols').innerHTML=''; return; }
+  if(!TODAY || TODAY.v!==2){ $('#todayTime').textContent=''; $('#todayMeta').textContent='Лента в новом формате появится после ближайшего утреннего запуска.'; $('#todayCols').innerHTML=''; return; }
   $('#todayTime').textContent=TODAY.generated.slice(11)+' NY · '+fmtDate(TODAY.generated.slice(0,10));
-  $('#todayMeta').textContent=`8-K и 6-K, поданные с ${TODAY.since} по Нью-Йорку. Гэп — последняя премаркет-цена к закрытию накануне. Описание — разметка модели. Клик по тикеру открывает документ на sec.gov.`;
-  const evOnly=$('#todayEv').checked;
-  const rows=TODAY.rows.filter(r=>(!evOnly||r.event==='да') && (tgap===0 ? true : (isNum(r.pm_gap)&&r.pm_gap>=tgap)))
-    .map(r=>({...r, guar_cap:isNum(r.guar)&&isNum(r.cap)&&r.cap>0?r.guar/r.cap*100:null, ceil_cap:isNum(r.ceil)&&isNum(r.cap)&&r.cap>0?r.ceil/r.cap*100:null}));
-  const groups=[['Large cap','var(--accent)',r=>isNum(r.cap)&&r.cap>=10000],['Mid cap','var(--up)',r=>isNum(r.cap)&&r.cap>=2000&&r.cap<10000],['Small cap','var(--amber)',r=>!isNum(r.cap)||r.cap<2000]];
+  $('#todayMeta').textContent=`Все акции Nasdaq и NYSE (${nf0.format(TODAY.universe)}), без ETF. Гэп — последняя премаркет-цена к закрытию прошлой сессии. Показаны только бумаги, по которым после ${TODAY.since} (Нью-Йорк) вышли новости на Yahoo Finance; причина гэпа не определяется — перечислены все свежие заголовки. Оборот — средний дневной за 20 дней. Время новостей — нью-йоркское.`;
+  const capOk=r=>TS.cap==='all'||(TS.cap==='m'?r.cap>=1e11:TS.cap==='l'?(r.cap>=1e10&&r.cap<1e11):!(r.cap>=1e10));
+  const rows=TODAY.rows.filter(r=>Math.abs(r.gap)>=TS.gap && (TS.dir==='both'||(TS.dir==='up'?r.gap>0:r.gap<0)) && r.adv>=TS.adv*1e6 && capOk(r));
+  const groups=[['От $100B','var(--accent)',r=>r.cap>=1e11],['$10–100B','var(--up)',r=>r.cap>=1e10&&r.cap<1e11],['До $10B','var(--amber)',r=>!(r.cap>=1e10)]];
   const html=groups.map(([h,c,f])=>{
-    const g=rows.filter(f).sort((a,b)=>(b.pm_gap??-1e9)-(a.pm_gap??-1e9));
+    const g=rows.filter(f).sort((a,b)=>Math.abs(b.gap)-Math.abs(a.gap));
     if(!g.length) return '';
     return `<div class="bgroup" style="--gc:${c}"><h3>${h}<span>(${g.length})</span></h3><div class="bgrid">${g.map(r=>{
-      const pc=isNum(r.pm_gap)?(r.pm_gap<0?'pill neg':'pill'):'pill na';
-      const pv=isNum(r.pm_gap)?(r.pm_gap>0?'':'')+nf1.format(r.pm_gap)+'%':'—';
-      const extra=[];
-      if(r.event==='да'&&isNum(r.guar_cap)) extra.push(`гарантировано ${nf0.format(r.guar_cap)}% капитализации`);
-      else if(r.event==='да'&&isNum(r.ceil_cap)) extra.push(`до ${nf0.format(r.ceil_cap)}% капитализации`);
-      if(r.event!=='да') extra.push(r.event==='M&A'?'M&A':(r.reason||'не событие'));
-      else if(r.family) extra.push(r.family);
-      if(isNum(r.pm_vol)&&isNum(r.vol30)&&r.vol30>0) extra.push(`премаркет ${nf1.format(r.pm_vol/r.vol30*100)}% дневного объёма`);
-      return `<div class="bitem"><a class="tk" href="${esc(r.url)}" target="_blank" rel="noopener">${esc(r.ticker)}</a><span class="${pc}">${pv}</span>: ${hl(r.summary||r.company)}${extra.length?`<span class="sub">${esc(extra.join(' · '))}</span>`:''}</div>`;}).join('')}</div></div>`;
+      const sub=[r.cap?'кап. '+money(r.cap):'кап. н/д','оборот '+money(r.adv)+'/день',`премаркет: сделки в ${r.bars} из 66 пятиминуток`];
+      const nw=r.news.map(n=>`<li>${n.u?`<a href="${esc(n.u)}" target="_blank" rel="noopener">${hl(n.h)}</a>`:hl(n.h)} <span class="src">${esc(n.s||'')}${n.ts?' · '+nyFmt.format(new Date(n.ts)):''}</span></li>`).join('');
+      return `<div class="bitem"><a class="tk" href="https://finance.yahoo.com/quote/${encodeURIComponent(r.t)}" target="_blank" rel="noopener">${esc(r.t)}</a><span class="${r.gap<0?'pill neg':'pill'}">${r.gap>0?'+':''}${nf1.format(r.gap)}%</span> <span class="cname">${esc(r.name)}</span><span class="sub">${esc(sub.join(' · '))}</span><ul class="nws">${nw}</ul></div>`;}).join('')}</div></div>`;
   }).join('');
-  $('#todayCols').innerHTML = html || '<div class="tempty">Нет бумаг с таким гэпом. Уменьшите порог.</div>';
+  $('#todayCols').innerHTML = html || '<div class="tempty">Нет бумаг под эти условия. Ослабьте фильтры.</div>';
 }
-document.querySelectorAll('#tgap button').forEach(b=>b.onclick=()=>{ tgap=+b.dataset.g; document.querySelectorAll('#tgap button').forEach(z=>z.setAttribute('aria-pressed',z===b)); renderToday(); });
-$('#todayEv').onchange=renderToday;
+function wireSeg(id,key){
+  const bs=[...document.querySelectorAll(`#${id} button`)];
+  const sync=()=>bs.forEach(b=>b.setAttribute('aria-pressed', String(b.dataset.v)===String(TS[key])));
+  bs.forEach(b=>b.onclick=()=>{ TS[key]=isNaN(+b.dataset.v)?b.dataset.v:+b.dataset.v; sync(); try{localStorage.setItem('ep-today',JSON.stringify(TS))}catch(e){} renderToday(); });
+  sync();
+}
+wireSeg('tgap','gap'); wireSeg('tdir','dir'); wireSeg('tadv','adv'); wireSeg('tcap','cap');
 
 renderToday();
 </script>
