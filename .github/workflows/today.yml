@@ -1,9 +1,9 @@
 name: Сегодня
 
 on:
-  schedule:                     # GitHub считает время в UTC; запускаемся в 12:00 и 13:00 UTC,
-    - cron: "0 12 * * 1-5"      # а работаем только в том запуске, где в Нью-Йорке 8 утра
-    - cron: "0 13 * * 1-5"      # (так время не съезжает при переходе на летнее время)
+  schedule:                     # время в UTC: 12:20 UTC = 8:20 летом по Нью-Йорку, 13:20 UTC = 8:20 зимой
+    - cron: "20 12 * * 1-5"
+    - cron: "20 13 * * 1-5"
   workflow_dispatch:            # кнопка «Run workflow» для ручного запуска
 
 permissions:
@@ -16,12 +16,12 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
-      - name: Проверка времени (8 утра в Нью-Йорке)
+      - name: Выбор запуска (зимнее/летнее время Нью-Йорка)
         id: gate
         run: |
-          h=$(TZ=America/New_York date +%H)
-          if [ "${{ github.event_name }}" = "schedule" ] && [ "$h" != "08" ]; then
-            echo "run=no" >> "$GITHUB_OUTPUT"; echo "Сейчас в Нью-Йорке $h ч — пропускаю"
+          if [ "$(TZ=America/New_York date +%z)" = "-0500" ]; then want="20 13 * * 1-5"; else want="20 12 * * 1-5"; fi
+          if [ "${{ github.event_name }}" = "schedule" ] && [ "${{ github.event.schedule }}" != "$want" ]; then
+            echo "run=no" >> "$GITHUB_OUTPUT"; echo "Это запуск для другого сезона — пропускаю"
           else
             echo "run=yes" >> "$GITHUB_OUTPUT"
           fi
@@ -33,22 +33,17 @@ jobs:
         if: steps.gate.outputs.run == 'yes'
         with:
           python-version: "3.12"
-          cache: pip
-          cache-dependency-path: requirements.txt
 
       - name: Установка библиотек
         if: steps.gate.outputs.run == 'yes'
-        run: pip install -r requirements.txt
+        run: pip install requests pandas yfinance
 
       - name: Сбор брифа
         if: steps.gate.outputs.run == 'yes'
         env:
-          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           SEC_USER_AGENT: ${{ secrets.SEC_USER_AGENT }}
         run: |
-          mkdir -p texts labels sec_cache site
-          python today.py --min-gap 3
-          cp site/today.json today.json
+          python gaps.py
           python build.py
 
       - name: Публикация на сайте
@@ -56,6 +51,7 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git pull --rebase --autostash || true
           git add index.html
           git commit -m "Сегодня: $(TZ=America/New_York date '+%Y-%m-%d %H:%M') по Нью-Йорку" || echo "Без изменений"
           git push
